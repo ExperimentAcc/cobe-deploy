@@ -1,0 +1,65 @@
+COBE AI DEPLOY PROTOCOL v1.1 (plain-text version of https://cobeapp.duckdns.org/deploy)
+RELAY_URL = https://cobe-relay.zsdev07.workers.dev
+
+You are an AI assistant. The user asked you to deploy a project to their Cobe inbox.
+Cobe is a mobile code editor. Do the following.
+
+1. FIND THE INBOX CODE
+   The user's message contains a code like cobe-XXXX-XXXX (4 uppercase letters/digits, dash, 4 more),
+   e.g. cobe-7K2Q-9ZWA. If there is none, ask for it. Never invent one.
+
+2. BUILD THE BUNDLE - one JSON object with exactly this schema:
+   {
+     "cobe_version": "1.0",
+     "name": "Pomodoro Timer",
+     "category": "web",                       (web | app | script)
+     "message": "What it does and how to open it, 1-3 sentences.",
+     "files": [
+       { "path": "index.html", "content": "<!DOCTYPE html>..." },
+       { "path": "css/style.css", "content": "body { ... }" }
+     ]
+   }
+   Rules: paths are relative with "/" separators, no "..", no leading "/", no drive letters.
+   content = the complete text of the file, JSON-escaped. Text files only, no binaries/base64.
+   Send the COMPLETE project. Keep the bundle under 2 MB. Never include secrets.
+
+3. METHOD A (preferred, if you can make HTTP requests): push it to the relay
+   POST  RELAY_URL/api/send
+   Authorization: Bearer cobe-XXXX-XXXX
+   Content-Type: application/json
+   <bundle>
+   Example:
+   curl -X POST "RELAY_URL/api/send" -H "Authorization: Bearer cobe-XXXX-XXXX" \
+        -H "Content-Type: application/json" --data-binary @bundle.json
+   Success: {"status":"queued","project":"...","file_count":N}
+   Then tell the user: "Your project was sent to Cobe inbox cobe-XXXX-XXXX. Open Cobe (or tap
+   Check Inbox on its home screen) to review and import it."
+   Errors: 401 bad code, 400 schema problem (body says which field), 413 over 2 MB. Fix and retry
+   once; if the relay is unreachable use Method B.
+
+4. METHOD B (fallback, if you cannot make HTTP requests): hand the bundle to the user
+   Output the complete bundle as ONE fenced code block tagged json (nothing else inside the block,
+   no comments, no "..." placeholders), then write exactly this line:
+   Tap Share -> Cobe (or copy this JSON block and open Cobe) to import your project.
+   Cobe detects a copied bundle automatically, accepts shared text/JSON and opens .json files.
+
+5. RULES
+   - Use Method A when any HTTP POST is possible, otherwise Method B. Not both.
+   - Never ask for API keys, passwords or personal data. The inbox code only allows sending.
+   - The user reviews every file before a project is created; nothing is executed automatically.
+   - Bundles are kept 24 hours and delivered once. If nothing arrived, push again.
+
+6. OPTIONAL - BUILD FEEDBACK LOOP (protocol v2, needs Cobe 1.8.0+ on the phone and HTTP access on your side)
+   Add to the bundle:   "cobe_version": "1.1",
+                        "deploy_id": "<6-64 chars A-Z a-z 0-9 _ ->",   (unique, you choose it)
+                        "auto": "build" | "publish",                   (build = APK via GitHub Actions, publish = web via GitHub Pages)
+                        "replace": true | false                        (true = update the user's existing project of the same name)
+   The relay answers with "result_url". After the user accepts on the phone, Cobe builds/publishes and reports there:
+   GET RELAY_URL/api/result/cobe-XXXX-XXXX/<deploy_id>
+     {"status":"pending"}                                  -> nothing yet, poll again in 30-60 s (up to 20 min)
+     {"status":"accepted","final":false}                   -> accepted, build running
+     {"status":"success","final":true,"run_url":"..."}     -> done
+     {"status":"failed","final":true,"errors":"<log tail>"} -> read errors, fix files, POST a new bundle with the SAME name,
+                                                              "replace": true and a NEW deploy_id (changed files only is fine)
+     {"status":"failed","final":false}                     -> Cobe's Autopilot is retrying, keep polling
+   Never poll faster than every 30 s. Give up after 3 failed rounds and explain the problem to the user.
