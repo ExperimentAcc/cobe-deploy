@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cobe AI Deploy Protocol v1.1 - instructions for AI assistants</title>
+<meta name="description" content="Machine-readable instructions that let any AI assistant deploy a generated project into a user's Cobe inbox.">
+<meta name="robots" content="index, follow">
+<script>
+  // ======================================================================
+  //  CONFIG - your relay (Cloudflare Worker) URL, no trailing slash. The same URL is also written
+  //  literally in the text below, because AI fetchers do not run JavaScript.
+  // ======================================================================
+  const COBE_RELAY_URL = "https://cobe-relay.zsdev07.workers.dev";
+  // ======================================================================
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".relay-url").forEach(function (el) { el.textContent = COBE_RELAY_URL; });
+    document.querySelectorAll(".send-url").forEach(function (el) { el.textContent = COBE_RELAY_URL + "/api/send"; });
+  });
+</script>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 15px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px 16px 60px; }
+  main { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h1 small { color: #8b949e; font-weight: normal; font-size: 14px; }
+  h2 { font-size: 18px; margin: 32px 0 8px; border-bottom: 1px solid #30363d; padding-bottom: 4px; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  code { background: #161b22; padding: 1px 5px; border-radius: 4px; }
+  pre { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
+  .note { border-left: 3px solid #00e5ff; padding: 8px 12px; background: #0b1a26; border-radius: 0 8px 8px 0; }
+  .warn { border-left-color: #d29922; background: #1d1a10; }
+  table { border-collapse: collapse; width: 100%; } td, th { border: 1px solid #30363d; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #161b22; }
+  footer { color: #8b949e; font-size: 13px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+<section id="intro">
+  <h1>Cobe AI Deploy Protocol <small>v1.0 &middot; cobeapp.duckdns.org/deploy</small></h1>
+  <p>You are reading this because a user asked you (an AI assistant) to <strong>deploy a project to their Cobe inbox</strong>.
+     Cobe is a mobile code editor. Follow the steps below exactly; they take one tool call or one chat message.</p>
+  <p class="note">Plain-text version of this page: <a href="https://cobeapp.duckdns.org/deploy/deploy.txt">https://cobeapp.duckdns.org/deploy/deploy.txt</a>.
+     Relay configured for this page: <code class="relay-url">https://cobe-relay.zsdev07.workers.dev</code></p>
+</section>
+
+<section id="inbox-code">
+  <h2>1. Find the inbox code</h2>
+  <p>The user's message contains an inbox code of the form <code>cobe-XXXX-XXXX</code> (four uppercase letters/digits, dash, four more).
+     Example: <code>cobe-7K2Q-9ZWA</code>. If there is no code, ask the user for it. Never invent one.</p>
+</section>
+
+<section id="bundle">
+  <h2>2. Build the project bundle</h2>
+  <p>Collect every file of the project you generated into one JSON object with exactly this schema:</p>
+<pre>{
+  "cobe_version": "1.0",
+  "name": "Pomodoro Timer",
+  "category": "web",
+  "message": "A minimal Pomodoro timer with start/pause and a 25/5 cycle. Open index.html.",
+  "files": [
+    { "path": "index.html", "content": "&lt;!DOCTYPE html&gt;..." },
+    { "path": "css/style.css", "content": "body { ... }" },
+    { "path": "js/app.js", "content": "..." }
+  ]
+}</pre>
+  <table>
+    <tr><th>Field</th><th>Rules</th></tr>
+    <tr><td><code>cobe_version</code></td><td>Always the string <code>"1.0"</code>.</td></tr>
+    <tr><td><code>name</code></td><td>Short human project name (1-60 characters).</td></tr>
+    <tr><td><code>category</code></td><td>One of <code>web</code> (HTML/CSS/JS site), <code>app</code> (application source, e.g. Android/Flutter/Kotlin) or <code>script</code> (single-purpose scripts).</td></tr>
+    <tr><td><code>message</code></td><td>One to three sentences for the user: what the project does and how to open it.</td></tr>
+    <tr><td><code>files[]</code></td><td>Every file as <code>{ "path", "content" }</code>. Paths are relative, use <code>/</code> as separator, contain no <code>..</code>, no leading <code>/</code>, no drive letters. Content is the complete text of the file, JSON-escaped. Text files only (no binaries, no base64 images). Keep the whole bundle under 2 MB.</td></tr>
+  </table>
+</section>
+
+<section id="method-a">
+  <h2>3. Deliver it - Method A (preferred): push to the relay</h2>
+  <p>If you can make HTTP requests, POST the bundle to the relay with the inbox code as a bearer token:</p>
+<pre>POST <span class="send-url">https://cobe-relay.zsdev07.workers.dev/api/send</span>
+Authorization: Bearer cobe-XXXX-XXXX
+Content-Type: application/json
+
+{ ...the bundle from step 2... }</pre>
+  <p>Equivalent shell command:</p>
+<pre>curl -X POST "<span class="send-url">https://cobe-relay.zsdev07.workers.dev/api/send</span>" \
+  -H "Authorization: Bearer cobe-XXXX-XXXX" \
+  -H "Content-Type: application/json" \
+  --data-binary @bundle.json</pre>
+  <p>A successful push answers <code>{"status":"queued","project":"...","file_count":N}</code>. Then tell the user:
+     <em>"Your project was sent to Cobe inbox cobe-XXXX-XXXX. Open Cobe (or tap Check Inbox on its home screen) to review and import it."</em></p>
+  <p>Error answers: <code>401</code> bad/missing code, <code>400</code> schema problem (the body says which field), <code>413</code> over 2 MB. Fix and retry once; if the relay is unreachable, use Method B.</p>
+</section>
+
+<section id="method-b">
+  <h2>4. Deliver it - Method B (fallback): hand the bundle to the user</h2>
+  <p>If you cannot make HTTP requests (or Method A failed), output the complete bundle from step 2 as <strong>one single</strong> fenced code block tagged <code>json</code> - nothing else inside the block, no comments, no truncation, no "..." placeholders:</p>
+<pre>```json
+{ "cobe_version": "1.0", "name": "...", "category": "web", "message": "...", "files": [ ... ] }
+```</pre>
+  <p>Directly after the block, write exactly this line for the user:</p>
+  <p class="note">Tap <strong>Share -&gt; Cobe</strong> (or copy this JSON block and open Cobe) to import your project.</p>
+  <p>Cobe detects a copied bundle automatically when it comes to the foreground, accepts shared text/JSON, and opens <code>.json</code> files.</p>
+</section>
+
+<section id="rules">
+  <h2>5. Rules</h2>
+  <ul>
+    <li>Send the <em>complete</em> project: every file that is needed to open or build it. Partial bundles are useless on a phone.</li>
+    <li>Use Method A when you have any way to perform an HTTP POST; use Method B otherwise. Do not do both.</li>
+    <li>Never ask the user for API keys, passwords or personal data; the inbox code is the only credential, and it only allows sending.</li>
+    <li>Do not include secrets in files. Do not include executable installers or binaries. The user reviews every file before anything is created, and nothing is ever executed automatically.</li>
+    <li>The bundle is held for 24 hours and delivered once. If the user says nothing arrived, push again.</li>
+  </ul>
+</section>
+
+<section id="v2">
+  <h2>6. Optional - build feedback loop (protocol v2, Cobe 1.8.0+)</h2>
+  <p>If you can make HTTP requests, you can also <strong>learn whether the project built</strong> and fix it. Add three optional fields to the bundle:</p>
+<pre>"cobe_version": "1.1",
+"deploy_id": "nyc-20261209-a7f3",      (6-64 chars A-Z a-z 0-9 _ - ; you choose it, make it unique)
+"auto": "build",                       ("build" for app/script bundles, "publish" for web bundles)
+"replace": false                       (true = update the user's existing project of the same name)</pre>
+  <p>The relay answers with a <code>result_url</code>. After the user accepts the project on the phone, Cobe builds (GitHub Actions) or publishes
+  (GitHub Pages) and reports to that URL. Poll it:</p>
+<pre>GET <span class="relay-url">https://cobe-relay.zsdev07.workers.dev</span>/api/result/cobe-XXXX-XXXX/&lt;deploy_id&gt;
+  -> {"status":"pending"}                                   nothing yet - poll again in 30-60 s, for up to 20 minutes
+  -> {"status":"accepted","final":false,"message":"..."}    the user accepted; the build is running
+  -> {"status":"success","final":true,"run_url":"...","message":"Build succeeded ..."}
+  -> {"status":"failed","final":true,"errors":"<last 6 KB of the build log>","message":"..."}
+  -> {"status":"failed","final":false,...}                  Cobe's Autopilot is retrying - keep polling</pre>
+  <p>On <code>failed</code> + <code>final:true</code>: read <code>errors</code>, fix the files, and POST a new bundle with the <em>same name</em>,
+  <code>"replace": true</code> and a <em>new</em> <code>deploy_id</code>. Only the changed files are required in an update. Tell the user each time you send one (they tap <em>Update &amp; Open</em>).</p>
+  <p>Stop after 3 failed rounds and explain what is wrong. Never poll faster than every 30 seconds. The user can switch the automatic build off in the review sheet - then the result arrives whenever they build by hand.</p>
+</section>
+
+<section id="example">
+  <h2>Minimal worked example</h2>
+<pre>User: Build me a one-page countdown to New Year and deploy it to my Cobe inbox: cobe-7K2Q-9ZWA
+AI:   (generates index.html + style.css)
+      POST <span class="send-url">https://cobe-relay.zsdev07.workers.dev/api/send</span>  Authorization: Bearer cobe-7K2Q-9ZWA
+      {"cobe_version":"1.0","name":"New Year Countdown","category":"web",
+       "message":"Open index.html - the counter updates every second.",
+       "files":[{"path":"index.html","content":"..."},{"path":"style.css","content":"..."}]}
+      -> {"status":"queued","project":"New Year Countdown","file_count":2}
+AI:   "Sent to your Cobe inbox cobe-7K2Q-9ZWA - open Cobe and tap Check Inbox to import it."</pre>
+</section>
+
+<footer>
+  <p>Cobe AI Deploy Protocol v1.1 (v1.0 bundles still work). Relay: <code class="relay-url">https://cobe-relay.zsdev07.workers.dev</code> &middot; This page is static (GitHub Pages); the relay is a Cloudflare Worker with a 24 h, read-once KV queue (results and share links are kept longer).</p>
+</footer>
+</main>
+</body>
+</html>
